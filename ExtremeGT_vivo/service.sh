@@ -5,9 +5,13 @@ MODPATH=${0%/*}
 sleep 60
 
 # 关闭温控限频（联发科）
-stop thermal_core
-stop thermald
-# stop vendor.thermal-mediatek # 开启后会导致原神无法正常运行
+# 内核 >= 6.18 时不执行
+case $(uname -r) in
+6.[0-9].*|6.1[0-7].*|[0-5].*)
+  stop thermal_core
+  stop thermald
+;;
+esac
 
 # 关闭温控限频（高通）
 rmmod qti_cpufreq_cdev
