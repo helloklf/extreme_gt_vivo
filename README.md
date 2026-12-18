@@ -11,17 +11,18 @@
 > 41°C 以下恒 2700mA，温度伪装没有收益；原装头 / PPS / UFCS 头走 `sp`，用 [tpoff.c](src/tpoff/tpoff.c)
 > 只压板温即可（原装头实测 10W → 32W）。详见 [docs/X300充电温控分析.md](docs/X300充电温控分析.md)。
 
+> **iQOO Neo9 标准版（V2338A）**：仓库没有该机的实测记录；明确修过的是 Neo9S Pro+（V2403A）。
+> 标准版属于高通双电芯 120W 机型，通用温控/job 限制解除逻辑可尝试。
+> 真机探测和判定流程见 [docs/iQOO-Neo9适配.md](docs/iQOO-Neo9适配.md)。
+
 ## 能做什么
 
 - **动态限流（fccc）**：按电池温度/电压/电量每秒调节 `fchg_fcc_ma`，温度/电压双上限
   取小、峰值锚定 ratchet，可接管充电控速（模块内默认关闭，`tpoff.conf` 设 `fccc=1`
-  与 tpoff 二选一开启）。不像 fbpat 那样绑定具体固件构建，参数随时可调——多数场景
-  下它可以取代 fbpat（前提是机型的 `fchg_fcc_ma` 节点能实际控制电荷泵通路）。
+  与 tpoff 二选一开启）。参数可随时调整，前提是该机型的 `fchg_fcc_ma` 节点能实际
+  控制电荷泵通路。
 - **温度阈值平移（tpoff）**：常驻程序把 CMS 使用的板温/电池温整体偏移 ±N°C。
 - **精细限流**：`debug_chg_cur` 节点可随时限制电池电流（mA 级）。
-- **亮屏充电提速（fbpat.ko，可选）**：原厂亮屏板温表比灭屏保守得多（40°C 时 4500mA
-  vs 8400mA）。补丁把内存中的亮屏表改写成灭屏曲线，亮屏充电 14W → 34W（实测）。
-  与固件严格绑定，只有确认瓶颈是亮屏表时才需要。
 - **停充/恢复**控制与限流归因观测工具链。
 - **解除发热限任务（job_restrict，默认开）**：vivo 在 thermal_status 升档后会通过
   PEM 的 ThermalRestrictionPlugin 禁止后台 JobScheduler 任务（相册云同步、微信备份等
@@ -29,7 +30,7 @@
   PEM 的 unified 配置覆盖层（`/data/bbkcore/pem/uepp/unified/`，本地投放不验签）关闭
   forbid 规则，开机自动生成、无需改系统分区；卸载模块时自动回收还原。
 
-所有手段都保留原厂电池曲线、NTC、过压、超时等保护；fbpat 补丁本身只做"全表内容校验一致才覆写"，校验不过则拒绝写入。
+所有手段都保留原厂电池曲线、NTC、过压、超时等保护。
 
 ## 快速开始
 
@@ -37,21 +38,6 @@ Magisk/KernelSU 刷入 `ExtremeGT_vivo_<version>.zip`（构建见下文「构建
 模块」）。安装期自动探测机型并生成 `tpoff.conf`：默认启用 tpoff 温度偏移；想让
 fccc 接管限流，把模块目录 `tpoff.conf` 里的 `fccc=0` 改为 `1` 后重启（与 tpoff
 二选一，详见「fccc 动态限流」）。
-
-### fbpat 亮屏提速补丁
-
-模块自带与基线固件（vfcs-cms-core.ko @ 6.12.58-android16-6-gfd60568f1f3a-4k）
-匹配的 `fbpat_6.12.58_gfd60568f1f3a.ko`，开机检测到同版本固件时自动加载，无需手动
-操作。固件版本不同时想用这个补丁，先确认瓶颈是亮屏 A 表（用 `tools/chg-trace.sh`
-抓掉档点定位），再用 `src/fbpat/make-patch.py` 为当前固件重新生成（见「适配其它
-设备」），不要直接套用现成的 fbpat.ko。手动验证加载：
-
-```bash
-adb push fbpat.ko /data/local/tmp/
-adb shell su -c 'insmod /data/local/tmp/fbpat.ko'
-```
-
-重启即还原。
 
 ## 构建 Extreme GT 模块
 
@@ -102,64 +88,28 @@ bash build-all.sh
   温度读数，fccc 检测到即罢工；`tpoff_mode=both`（如 iQOO15）则跳过该检查。
 - 异常退出可能留下限流值未释放，请检查日志和 `fchg_fcc_ma` 当前值。
 
-## 适配其它设备：make-patch.py（fbpat 补丁）
-
-`fbpat.ko` 二进制只适用于上述固件（vermagic/符号 CRC/结构体偏移/表内容全部绑定具体构建）。
-同架构新固件用一键脚本重新生成（从仓库根目录运行）：
-
-```bash
-# 在线：设备连着 adb（需 root），全流程自动
-py -3 src/fbpat/make-patch.py --serial <adb序列号>
-
-# 离线：帮别人构建，让对方提供文件放进一个目录即可
-py -3 src/fbpat/make-patch.py --from-dir <目录>
-```
-
-离线目录内容（root 后从设备拉取，或从全量固件包的 vendor_dlkm.img/dtbo 解开）：
-
-- `vfcs-cms-core.ko`——模板与偏移来源（必须）
-- `config.gz`（即 `/proc/config.gz`）——CFI/签名策略判断（缺省按最坏情况处理）
-- `cmsdt.tar`——`/sys/firmware/devicetree/base` 下 cms_v* 节点的 tar 包（推荐），
-  或单独放四个表属性文件：`vivo,sp-primary-fbon-tc-data`、`vivo,sp-primary-fboff-tc-data`、
-  `vivo,eq-primary-fbon-tc-data`、`vivo,eq-primary-fboff-tc-data`（原始二进制或同名逗号分隔 .txt）
-
-依赖：Python3 + pyelftools、NDK（clang、llvm-objdump，用 `ANDROID_NDK_HOME` 环境变量或默认
-`D:/Android/SDK/ndk` 路径探测）、设备已 root 且内核允许加载无签名模块
-（`CONFIG_MODULE_SIG_FORCE` 未开）。
-
-**不适用会自动拒绝，不会写任何内存。** 已知不适用：MTK 平台老架构（cms_v2，无亮灭屏分表）。
-
 ## 原理要点
 
 - vivo 新固件的充电策略在 `vfcs-cms-core.ko`（vfcs-cms 驱动），可调属性在
   `/sys/class/cms_class/`（不是 power_supply 下）。
 - 限流通过 votable 投票实现：debugfs `pmic-votable/USER_IBAT/status` 的 effective
   行直接显示当前生效的限流者和数值；`debug_chg_cur` 就是其中一类 Min 投票。
-- 亮屏/灭屏用不同的主板温度-电流表（DT 里的 `*-primary-fbon/fboff-tc-data`），
-  按 `fb_state` 选择。表在驱动 probe 时解析进堆内存，fbpat.ko 就是在内存中把
-  fbon 表内容覆写为 fboff 表内容。
-- `fbpat.ko` 由 `gen_module.py` 以设备原厂模块为模板生成（继承 struct module 布局、
-  vermagic、MODVERSIONS CRC），CFI 哈希取自原厂模块函数前缀——因此无需内核源码树。
 - 均衡充电开关（`persist.vivo.enable_equalizing_charge` → `switch_state`）决定用
-  eq 还是 sp 表；eq 亮灭屏同样保守。`switch_state=0`（运行时写）可回 sp 表。
+  eq 还是 sp 策略。`switch_state=0`（运行时写）可切回 sp。
 
 ## 风险与边界
 
 - **温度伪装（tpoff）会削弱板温/电池温保护**，实质是把温控曲线阈值平移；
   手机明显发热时不要用。fixed_temp 的假温度会进入 Android 过热关机判定
   （>55°C 有实测关机记录），程序已内置 55°C 硬上限。
-- fbpat.ko 改动的是亮屏板温曲线选择，高温降档逻辑仍然生效，但亮屏高功率充电
-  温升更快，注意散热条件。
-- 所有改动均为内存态，重启还原；`fbpat.ko` 需与固件严格匹配，不匹配时校验失败、
-  拒绝写入。
+- 所有改动均为内存态，重启还原。
 - 本仓库的表数据、偏移、哈希均来自 V2505A 当前固件实测，**不是**通用结论；
-  其它机型请用 make-patch.py 重新生成，不要直接套用 fbpat.ko。
+  其它机型请先按「真机探测和判定流程」验证。
 
 ## 目录
 
 | 路径 | 说明 |
 |---|---|
-| `src/fbpat/` | 亮屏表补丁功能：`make-patch.py`（一键适配脚本：拉取→生成→加载→验证，从仓库根目录运行）、`gen_module.py`（以原厂 .ko 为模板生成可加载模块）、`fbpat.c`（亮屏表补丁）、`fbres.c`（还原模块，免重启恢复原厂表）、`modload.c`/`modload`（finit_module 加载器，排错用，直接报 errno） |
 | `src/tpoff/tpoff.c` | 统一版温度偏移守护程序：伪装模式（只写板温 X300 / 板温+电池温 iQOO15）与 `fixed_temp` 写入单位全部由安装期探测决定（`tpoff.conf` → `service.sh` 传参），运行时不探测；写入限幅 15–55°C 且回读校验 |
 | `src/fccc/fccc.c` | 按电池/适配器温度、电压、电量附加限流的守护程序，默认关闭 |
 | `src/fccc_turbo/fccc_turbo.c` | fccc 同包络算法的功率制变体：DCHG_FCC votable force 后端，启动时关 `htccc_enable` 解除 45°C 墙、温控包络上探 48°C，退出时恢复；独立测试工具，不进模块（原理见 `analysis/fchg-45c-cutoff.md`） |
@@ -168,11 +118,13 @@ py -3 src/fbpat/make-patch.py --from-dir <目录>
 | `tools/watch-charge.py` | 充电状态只读采样 |
 | `tools/chg-trace.sh` | 设备端每秒采样 vbat/ibat/SOC/温度/投票，自动标出掉档点，用来定位 A 表哪一档在限流 |
 | `tools/collect-root.py` | 设备快照采集 |
+| `tools/probe-neo9.sh` | iQOO Neo9 适配探测：CMS/vfcs/votable/DT 表和模块提取 |
 | `tools/annotate-disassembly.py` | 反汇编+重定位注释工具 |
 | `test/sim_fanctld.c` | fanctld 主机端模拟测试（syscall 层换成模拟文件系统） |
 | `ExtremeGT_vivo/` | Magisk 模块模板（含版本日志 `changes.log`），`build-all.sh` 打包为 `ExtremeGT_vivo_<version>.zip` |
 | `analysis/` | 驱动字符串/符号表/关键函数摘录/设备树 json |
 | `docs/X300充电温控分析.md` | X300 充电温控实现、参数集机制与提速突破口 |
+| `docs/iQOO-Neo9适配.md` | iQOO Neo9 标准版适配状态、真机探测与 fccc 判定 |
 | `docs/X300电压阶梯分析.md` | X300 "电压阶梯"（vbat→ibat 阶梯 / CV 浮充 / CP 退出阈值）的可行性、改写面与收益评估 |
 | `docs/风扇控制.md` | fanctld 的两条曲线、配置格式、与 tpoff 的配合 |
 | `docs/iQOO15无线反充功率限制分析.md` | iQOO 15 无线反充（CPS4021 TRX 30W）五层功率限制机制与节点速查 |
@@ -182,6 +134,6 @@ py -3 src/fbpat/make-patch.py --from-dir <目录>
 | `docs/iQOO15适配器观测向导.md` | stm32_debug 实时观测窗全节点速查、温度→降额→保护链实测数字、闪崩诊断流程 |
 | `docs/iQOO15充电芯片档案.md` | bq27426(电量计非电荷泵)参数辨析、iQOO 15 实际充电链路用料与 SC8550V 实测参数 |
 
-已删除的废弃路线：自制内核模块（`gen_module` 嫁接在本机加载即 panic）、
+已删除的废弃路线：自制内核模块（内核模块嫁接方案在本机加载即 panic）、
 `chgpat`/`chgtbl` 原型、`cmsboost`（FCC votable 强制，从未实测到提速，由 fccc 取代）、
-以及一次性探测脚本。原因与已验证的表地址见文档 §7。
+以及一次性探测脚本。原因见相关分析文档。
