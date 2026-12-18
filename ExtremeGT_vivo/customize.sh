@@ -122,16 +122,6 @@ fccc=$fccc
 fccc_ht=$fccc_ht
 EOF
 
-old_fbpat=/data/adb/modules/extreme_gt_vivo/fbpat.ko
-if [[ -f $old_fbpat ]]; then
-  cp $old_fbpat $MODPATH/fbpat.ko
-fi
-cms_ko=/vendor_dlkm/lib/modules/vfcs-cms-core.ko
-cms_vermagic='vermagic=6.12.58-android16-6-gfd60568f1f3a-4k'
-grep -aq "$cms_vermagic" "$cms_ko" 2>/dev/null && \
-grep -q '^vfcs_cms_core ' /proc/modules 2>/dev/null || \
-rm -f $MODPATH/fbpat_6.12.58_gfd60568f1f3a.ko
-
 # Help
 echo ''
 echo '其它提示：'

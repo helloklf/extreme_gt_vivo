@@ -108,15 +108,3 @@ if [[ -e /dev/fanpwm ]]; then
   chmod 755 "$MODPATH/fanctld"
   nohup "$MODPATH/fanctld" >/dev/null 2>&1 &
 fi
-
-if [[ -e "$MODPATH/fbpat.ko" ]]; then
-  insmod "$MODPATH/fbpat.ko"
-else
-  cms_ko=/vendor_dlkm/lib/modules/vfcs-cms-core.ko
-  cms_vermagic='vermagic=6.12.58-android16-6-gfd60568f1f3a-4k'
-  if grep -aq "$cms_vermagic" "$cms_ko" 2>/dev/null && \
-     grep -q '^vfcs_cms_core ' /proc/modules 2>/dev/null; then
-    # 基线: vfcs-cms-core.ko @ 6.12.58-android16-6-gfd60568f1f3a-4k
-    insmod "$MODPATH/fbpat_6.12.58_gfd60568f1f3a.ko"
-  fi
-fi

@@ -111,7 +111,7 @@
 - DT 层：vfcs 节点 `vivo,temp-exception-thr` 对应项 450→480。
 - 运行时层：解析后的 8-int 数组指针存 `[vfcs_struct+0x138]`（`vfcs_parse_reconfigurable_dt+0xea0` 处 `str x0,[x19,#0x138]`）。
 
-### fbpat 风格校验特征（先全表校验一致再覆写）
+### 全表校验特征（先全表校验一致再覆写）
 
 - HTCCC 运行时 patch 的锚：scene-pro 副本共 13×8=104 个 s32，全表比对等于：
 
